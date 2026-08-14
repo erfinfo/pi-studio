@@ -39,6 +39,33 @@ describe("StudioStore activity", () => {
   });
 });
 
+describe("StudioStore ask", () => {
+  it("affiche une question Web reçue du pont Pi", () => {
+    const studio = new StudioStore();
+    (studio as unknown as { handleMessage(msg: Record<string, unknown>): void }).handleMessage({
+      type: "ask_question",
+      data: {
+        askId: "ask-1",
+        questions: [{ id: "choice", question: "Choisir?", options: [{ label: "A" }, { label: "B" }] }],
+      },
+    });
+    expect(studio.state.ask?.askId).toBe("ask-1");
+    expect(studio.state.ask?.questions[0]?.options).toHaveLength(2);
+  });
+
+  it("retourne une annulation à l’outil au lieu de fermer seulement le HTML", () => {
+    const studio = new StudioStore();
+    studio.state = {
+      ...studio.state,
+      ask: { askId: "ask-2", questions: [{ id: "choice", question: "Choisir?", options: [{ label: "A" }] }] },
+    };
+    const send = vi.spyOn(studio, "send").mockImplementation(() => {});
+    studio.dismissAsk();
+    expect(send).toHaveBeenCalledWith({ type: "ask_answer", askId: "ask-2", selections: [], cancelled: true });
+    expect(studio.state.ask).toBeNull();
+  });
+});
+
 describe("StudioStore.abort", () => {
   it("affiche immédiatement l'arrêt en cours et n'envoie pas deux demandes", () => {
     const studio = new StudioStore();

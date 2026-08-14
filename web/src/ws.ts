@@ -222,6 +222,8 @@ export class StudioStore {
   }
 
   dismissAsk(): void {
+    const askId = this.state.ask?.askId;
+    if (askId) this.send({ type: "ask_answer", askId, selections: [], cancelled: true });
     this.patch({ ask: null });
   }
 

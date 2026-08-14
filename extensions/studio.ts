@@ -105,7 +105,10 @@ export default function piStudio(pi: ExtensionAPI): void {
   // Bridge ask : pi-ask-tool publie ses questions sur le bus partagé,
   // on les forward aux clients web (réponse via message WS ask_answer).
   pi.events.on("pi-studio:ask-question", (data) => {
+    if (hub.connectedWebClients < 1) return;
     emitToWeb({ type: "ask_question", data });
+    const askId = (data as { askId?: string } | null)?.askId;
+    if (askId) pi.events.emit("pi-studio:ask-presented", { askId });
   });
 
   // Le bus est réabonné à chaque runtime Pi, contrairement aux références de

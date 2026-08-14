@@ -80,7 +80,7 @@ Dans pi :
 /studio               # alias
 ```
 
-**Questions interactives (outil ask)** : avec le fork web-aware [erfinfo/pi-ask-tool](https://github.com/erfinfo/pi-ask-tool), les questions `ask` s'affichent directement dans l'interface web (la question est publiée sur le bus d'événements partagé de pi ; le TUI et le web répondent en compétition — le premier gagne). Les dialogs des autres extensions (permissions, etc.) restent dans le TUI.
+**Questions interactives (outil ask)** : avec le fork web-aware [erfinfo/pi-ask-tool](https://github.com/erfinfo/pi-ask-tool), les questions `ask` s'affichent directement dans l'interface web lorsqu'un navigateur est connecté. Pi Studio accuse réception avant que l'extension désactive son fallback TUI, et une annulation HTML est retournée à l'outil bloqué. Les dialogs des autres extensions (permissions, etc.) restent dans le TUI.
 
 **Historique Activité** : il est activé au lancement de `/webui`, conservé localement pendant 30 jours et limité à 100 Mo par projet. Les arguments et sorties sont redigés automatiquement avant l'écriture, mais un secret dans un format inconnu peut subsister. Le dossier est créé en `0700` et les journaux en `0600` sur les systèmes compatibles.
 

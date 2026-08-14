@@ -36,6 +36,7 @@ export interface HubState {
   model: unknown | null;
   scopedModels: ReadonlyArray<{ model: unknown }>;
   pendingModelChanges: Map<string, (result: { ok: boolean; error?: string }) => void>;
+  connectedWebClients: number;
   /** Répertoire de travail de la session au démarrage du serveur. */
   cwd: string;
   /** Listeners d'événements pi (alimentés par l'extension). */
@@ -57,6 +58,7 @@ export const hub: HubState = {
   model: null,
   scopedModels: [],
   pendingModelChanges: new Map(),
+  connectedWebClients: 0,
   cwd: process.cwd(),
   listeners: new Set(),
   streaming: { active: false, text: "", thinking: "" },

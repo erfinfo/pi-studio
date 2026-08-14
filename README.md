@@ -82,7 +82,7 @@ Inside pi:
 /studio               # alias
 ```
 
-**Interactive questions (ask tool)**: with the web-aware fork [erfinfo/pi-ask-tool](https://github.com/erfinfo/pi-ask-tool), `ask` questions appear directly in the web UI (the question is published on pi's shared event bus; TUI and web race to answer — first wins). Other extensions' dialogs (permission prompts, etc.) still appear in the TUI.
+**Interactive questions (ask tool)**: with the web-aware fork [erfinfo/pi-ask-tool](https://github.com/erfinfo/pi-ask-tool), `ask` questions appear directly in the web UI when a browser is connected. Pi Studio acknowledges presentation before the extension suppresses its TUI fallback, and HTML cancellation is returned to the blocked tool. Other extensions' dialogs (permission prompts, etc.) still appear in the TUI.
 
 **Activity history**: enabled when `/webui` starts, retained locally for 30 days, and capped at 100 MB per project. Tool arguments and outputs are automatically redacted before they are written, but a secret in an unknown format may remain. On compatible systems, the directory uses mode `0700` and journals use `0600`.
 

@@ -188,8 +188,12 @@ async function routeMessage(msg: WsMessage): Promise<Record<string, unknown> | n
     case "read_file":
       return { type: "file_content", path: String(msg.path ?? ""), ...actions.readArtifactFile(String(msg.path ?? "")) };
     case "ask_answer": {
-      const piApi = hub.pi as { events?: { emit(channel: string, data: unknown): void } } | null;
-      piApi?.events?.emit("pi-studio:ask-answer", { askId: msg.askId, selections: msg.selections ?? [] });
+      const piApi = (hub.livePi ?? hub.pi) as { events?: { emit(channel: string, data: unknown): void } } | null;
+      piApi?.events?.emit("pi-studio:ask-answer", {
+        askId: msg.askId,
+        selections: msg.selections ?? [],
+        cancelled: msg.cancelled === true,
+      });
       return { type: "accepted", what: "ask_answer" };
     }
     default:
@@ -258,8 +262,12 @@ export async function ensureStudioServer(
   });
 
   wss.on("connection", (ws: WebSocket) => {
+    hub.connectedWebClients++;
     ws.send(JSON.stringify(actions.getSnapshot()));
     ws.on("message", (data) => void dispatch(ws, data.toString()));
+    ws.once("close", () => {
+      hub.connectedWebClients = Math.max(0, hub.connectedWebClients - 1);
+    });
   });
 
   // Broadcast des événements pi vers tous les clients connectés.
