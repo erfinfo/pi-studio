@@ -43,9 +43,9 @@ function ToolCard({ item }: { item: ToolItem }) {
         </div>
         {argsText && <pre>{argsText}</pre>}
         {item.output && (
-          <details>
-            <summary style={{ cursor: "pointer", color: "var(--muted)" }}>output</summary>
-            <pre>{item.output.slice(0, 4000)}</pre>
+          <details className="tool-output" open>
+            <summary>{t("chat.output")}</summary>
+            <pre>{item.output}</pre>
           </details>
         )}
       </div>

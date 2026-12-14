@@ -571,6 +571,16 @@ input[type="text"] {
   font-size: 11px;
 }
 
+/* Sortie d'outil dépliée d'emblée, bornée en hauteur pour ne pas noyer
+   la conversation : le contenu complet reste accessible par défilement. */
+.toolcard details.tool-output > pre {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 0.42rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
 .cursor {
   display: inline-block;
   width: 7px;

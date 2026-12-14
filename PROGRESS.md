@@ -1,5 +1,17 @@
 # PROGRESS.md — pi-studio
 
+## 2026-12-14 — Sorties d'outils dépliées dans le web
+
+### Fait
+- La carte d'outil affiche sa sortie dans un bloc ouvert d'emblée (`<details open>`) au lieu d'un résumé à cliquer
+- La sortie n'est plus tronquée à 4 000 caractères : le texte complet est rendu, borné visuellement par `max-height: 24rem` avec défilement
+- Libellé « sortie » passé dans les locales fr (plus de chaîne anglaise en dur)
+
+### Preuves
+- `web/src/components/Chat.test.tsx` : bloc déplié, sortie de 9 000 caractères non amputée, rien quand l'outil n'a pas de sortie (3 cas)
+- 62 tests verts, `tsc --noEmit` propre côté serveur et côté web
+- Rendu réel vérifié dans Chrome sur une session pi vivante : une carte `read` avec la sortie du fichier, `details[open]=true`, libellé « sortie », contenu complet
+
 ## 2026-12-14 — Commandes slash exécutables depuis le web
 
 ### Fait
