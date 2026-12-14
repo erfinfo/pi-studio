@@ -1115,6 +1115,18 @@ input[type="text"] {
   text-align: center;
 }
 
+.notice-banner {
+  width: calc(100% - 2rem);
+  max-width: 920px;
+  margin: 0.4rem auto 0;
+  padding: 0.52rem 0.72rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--text);
+  font-size: 12px;
+}
+
 .error-banner {
   width: calc(100% - 2rem);
   max-width: 920px;

@@ -52,6 +52,14 @@ export default function App() {
         {showActivity && <ActivityPanel state={state} onClose={() => setShowActivity(false)} />}
       </div>
       <div>
+        {state.notice && (
+          <div className="notice-banner">
+            {state.notice}
+            <button onClick={() => store.clearNotice()} style={{ marginLeft: "0.5rem" }} title="Fermer">
+              ✕
+            </button>
+          </div>
+        )}
         {state.error && (
           <div className="error-banner">
             {state.error}{" "}

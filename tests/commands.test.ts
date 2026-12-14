@@ -45,19 +45,23 @@ function installPi(commands: Array<{ name: string; description?: string; source:
 const originalCtx = hub.ctx;
 const originalStreaming = hub.streaming;
 
-function installIdleCtx(): { newSessionCalls: number } {
-  const state = { newSessionCalls: 0 };
+function installIdleCtx(): { newSessionCalls: number; compactions: Array<{ customInstructions?: string }>; sessionFile: string | undefined } {
+  const state = { newSessionCalls: 0, compactions: [] as Array<{ customInstructions?: string }>, sessionFile: undefined as string | undefined };
   hub.ctx = {
     isIdle: () => true,
     abort: () => {},
     cwd: "/tmp",
-    sessionManager: { getBranch: () => [], getSessionFile: () => undefined, getSessionName: () => undefined },
+    sessionManager: { getBranch: () => [], getSessionFile: () => state.sessionFile, getSessionName: () => undefined },
     newSession: async (options?: { withSession?: (ctx: unknown) => Promise<void> }) => {
       state.newSessionCalls++;
       await options?.withSession?.(hub.ctx);
       return { cancelled: false };
     },
     reload: async () => {},
+    compact: (options?: { customInstructions?: string; onComplete?: (r: unknown) => void }) => {
+      state.compactions.push({ customInstructions: options?.customInstructions });
+      options?.onComplete?.({});
+    },
   } as never;
   return state;
 }
@@ -163,9 +167,44 @@ describe("runCommand", () => {
 
   it("un builtin sans équivalent web est refusé avec sa raison", async () => {
     installPi([]);
+    const result = await runCommand("/share");
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("/share");
+    expect(result.error).toContain("partage");
+  });
+
+  it("/compact lance la compaction avec ses instructions", async () => {
+    installPi([]);
+    const fake = installIdleCtx();
+    const result = await runCommand("/compact résume les décisions d'architecture");
+    expect(result).toMatchObject({ ok: true, kind: "builtin" });
+    expect(fake.compactions).toHaveLength(1);
+    expect(fake.compactions[0].customInstructions).toBe("résume les décisions d'architecture");
+  });
+
+  it("/compact sans API de compaction est refusé", async () => {
+    installPi([]);
+    installIdleCtx();
+    (hub.ctx as Record<string, unknown>).compact = undefined;
     const result = await runCommand("/compact");
     expect(result.ok).toBe(false);
-    expect(result.error).toContain("/compact");
     expect(result.error).toContain("compaction");
+  });
+
+  it("/export refuse une session absente du disque", async () => {
+    installPi([]);
+    const fake = installIdleCtx();
+    fake.sessionFile = "/tmp/inexistant-pour-le-test.jsonl";
+    const result = await runCommand("/export");
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("pas encore écrite sur disque");
+  });
+
+  it("/export refuse une session jamais enregistrée", async () => {
+    installPi([]);
+    installIdleCtx();
+    const result = await runCommand("/export");
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("pas encore enregistrée");
   });
 });

@@ -4,9 +4,11 @@
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { clearActivity as clearActivityRuntime, getActivityState, markActivityAbortRequested, switchActivityProject } from "../activity/runtime.js";
-import { hub } from "../bridge.js";
+import { emitToWeb, hub } from "../bridge.js";
 
 // ---------------------------------------------------------------------------
 // Types lâches sur l'API pi (les types exacts vivent dans pi-coding-agent;
@@ -27,6 +29,7 @@ interface PiApi {
   setThinkingLevel(level: string): void;
   getCommands(): Array<{ name: string; description?: string; source: string }>;
   setSessionName(name: string): void;
+  getAgentDir?(): string;
 }
 
 interface ModelRegistry {
@@ -53,6 +56,12 @@ interface CommandCtx {
   switchSession(path: string, options?: { withSession?: (ctx: unknown) => Promise<void> }): Promise<unknown>;
   fork(entryId: string, options?: { withSession?: (ctx: unknown) => Promise<void> }): Promise<{ cancelled: boolean }>;
   reload(): Promise<void>;
+  /** Compaction manuelle (ExtensionContext.compact) : asynchrone, avec rappels. */
+  compact?(options?: {
+    customInstructions?: string;
+    onComplete?: (result: unknown) => void;
+    onError?: (error: Error) => void;
+  }): void;
 }
 
 const SESSION_OP_TIMEOUT_MS = 60_000;
@@ -340,7 +349,7 @@ const BUILTIN_COMMANDS: ReadonlyArray<{ name: string; description: string }> = [
 const BUILTIN_NAMES = new Set(BUILTIN_COMMANDS.map((c) => c.name));
 
 /** Ce que le web sait faire d'une commande builtin. */
-const BUILTIN_RUNNERS: Record<string, (args: string) => Promise<{ ok: boolean; error?: string }>> = {
+const BUILTIN_RUNNERS: Record<string, (args: string) => Promise<{ ok: boolean; error?: string; notice?: string }>> = {
   new: async () => {
     await newSession();
     return { ok: true };
@@ -364,6 +373,32 @@ const BUILTIN_RUNNERS: Record<string, (args: string) => Promise<{ ok: boolean; e
     await withTimeout(ctx().reload());
     return { ok: true };
   },
+  compact: async (args) => {
+    const c = ctx();
+    if (typeof c.compact !== "function") return { ok: false, error: "compaction indisponible dans cette version de pi" };
+    const instructions = args.trim();
+    c.compact({
+      ...(instructions ? { customInstructions: instructions } : {}),
+      onComplete: () => emitToWeb({ type: "notice", text: "contexte compacté" }),
+      onError: (error) => emitToWeb({ type: "notice", text: `compaction échouée : ${error.message}` }),
+    });
+    return { ok: true };
+  },
+  export: async (args) => {
+    const target = args.trim();
+    const sessionFile = ctx().sessionManager.getSessionFile();
+    if (!sessionFile) return { ok: false, error: "/export : cette session n'est pas encore enregistrée sur disque" };
+    if (!existsSync(sessionFile)) {
+      // `pi -p` n'écrit sa session qu'en fin de tour : message net plutôt que
+      // le « File not found » brut du SDK.
+      return { ok: false, error: "/export : la session n'est pas encore écrite sur disque, réessaie dans un instant" };
+    }
+    const outputPath = target
+      ? resolve(hub.cwd, target)
+      : resolve(homedir(), `pi-session-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.html`);
+    const html = await exportSessionHtml(sessionFile, outputPath);
+    return { ok: true, notice: `session exportée : ${html}` };
+  },
 };
 
 /** Équivalent web des builtins qui n'ont pas d'exécution directe. */
@@ -374,8 +409,6 @@ const BUILTIN_HINTS: Record<string, string> = {
   tree: "utilise le panneau des sessions pour changer de branche",
   clone: "utilise la liste des sessions",
   session: "les statistiques de session ne sont pas encore affichées côté web",
-  compact: "la compaction manuelle n'est pas exposée côté web",
-  export: "export non exposé côté web",
   import: "import non exposé côté web",
   share: "partage non exposé côté web",
   copy: "sélectionne le texte dans la conversation",
@@ -392,6 +425,37 @@ const BUILTIN_HINTS: Record<string, string> = {
 
 export function listBuiltinCommands(): Array<{ name: string; description: string; source: string }> {
   return BUILTIN_COMMANDS.map((c) => ({ ...c, source: "builtin" }));
+}
+
+/** Répertoire de ce fichier (src/server à l'exécution). */
+function thisDir(): string {
+  try {
+    return dirname(fileURLToPath(import.meta.url));
+  } catch {
+    return hub.cwd;
+  }
+}
+
+/**
+ * Export HTML d'une session. `exportFromFile` n'est pas dans la carte
+ * `exports` du paquet : on charge le fichier réel depuis la copie du SDK la
+ * plus proche. On cherche d'abord à côté de pi (installation par npm), puis
+ * la copie locale de pi-studio — la version y est alignée sur le pi installé.
+ */
+async function exportSessionHtml(sessionFile: string, outputPath: string): Promise<string> {
+  const { getPackageDir, VERSION } = await import("@earendil-works/pi-coding-agent");
+  const candidates = [
+    resolve(getPackageDir(), "dist/core/export-html/index.js"),
+    resolve(thisDir(), "../../node_modules/@earendil-works/pi-coding-agent/dist/core/export-html/index.js"),
+  ];
+  const modulePath = candidates.find((path) => existsSync(path));
+  if (!modulePath) {
+    throw new Error(`module d'export introuvable (version de pi ${VERSION})`);
+  }
+  const mod = (await import(pathToFileURL(modulePath).href)) as {
+    exportFromFile(inputPath: string, options?: { outputPath?: string } | string): Promise<string>;
+  };
+  return mod.exportFromFile(sessionFile, { outputPath });
 }
 
 export function classifyCommand(text: string): { kind: CommandKind; name: string; args: string } {
@@ -416,7 +480,7 @@ export function classifyCommand(text: string): { kind: CommandKind; name: string
 export async function runCommand(
   text: string,
   deliverAs?: "steer" | "followUp",
-): Promise<{ ok: boolean; kind: CommandKind; name?: string; error?: string }> {
+): Promise<{ ok: boolean; kind: CommandKind; name?: string; error?: string; notice?: string }> {
   const command = classifyCommand(text);
   if (command.kind === "plain") {
     sendPrompt(text, deliverAs);
@@ -435,6 +499,7 @@ export async function runCommand(
         kind: "builtin",
         name: command.name,
         ...(result.error ? { error: result.error } : {}),
+        ...(result.notice ? { notice: result.notice } : {}),
       };
     } catch (err) {
       return {

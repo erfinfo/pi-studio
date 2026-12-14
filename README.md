@@ -11,7 +11,7 @@ A web interface for [Pi](https://pi.dev) (the minimal coding agent harness), dis
 ## Features
 
 - **Full chat** with streaming (`text_delta`, collapsible thinking blocks, tool call cards)
-- **Slash commands** — `/` opens autocomplete (extension commands, skills, prompt templates and pi's built-in commands); extension commands, `/skill:*` and templates are executed or expanded by pi itself from the web; built-ins with a web equivalent (`/new`, `/thinking`, `/name`, `/reload`) work, the others explain why they stay in the TUI
+- **Slash commands** — `/` opens autocomplete (extension commands, skills, prompt templates and pi's built-in commands); extension commands, `/skill:*` and templates are executed or expanded by pi itself from the web; built-ins with a web equivalent (`/new`, `/thinking`, `/name`, `/reload`, `/compact`, `/export`) work, the others explain why they stay in the TUI
 - **Ask tool in the browser** — with the web-aware pi-ask-tool fork, structured questions are answered right in the web UI
 - **Model picker** (all authenticated models) and **thinking level** selector (`off` → `max`)
 - **Sessions**: list past sessions, resume, new, fork from any message

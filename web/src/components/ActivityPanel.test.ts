@@ -28,6 +28,7 @@ function state(overrides: Partial<StudioState> = {}): StudioState {
     sessions: [],
     models: [],
     error: null,
+    notice: null,
     ask: null,
     ...overrides,
   };

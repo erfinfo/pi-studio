@@ -1,5 +1,19 @@
 # PROGRESS.md — pi-studio
 
+## 2026-12-14 — /compact et /export depuis le web
+
+### Fait
+- `/compact [instructions]` câblée sur `ExtensionContext.compact()` : compaction lancée, résultat et échec renvoyés dans un bandeau d'avis
+- `/export [chemin]` écrit le HTML de la session : chemin donné résolu dans le cwd, sinon `~/pi-session-<horodatage>.html`
+- `exportFromFile` n'est pas dans la carte `exports` du paquet : chargé par chemin réel, d'abord à côté de pi (`getPackageDir()`), sinon la copie locale du SDK, remontée en `^1.10.0` pour coller au pi installé
+- Nouveau canal d'avis dans le web (`notice`) : bandeau refermable au-dessus du composeur, alimenté par la réponse de la commande ou par un événement `notice`
+- Messages nets quand la session n'est pas encore écrite sur disque (cas de `pi -p`) au lieu du « File not found » du SDK
+
+### Preuves
+- 73 tests verts (`tests/commands.test.ts` : compaction avec instructions, compaction sans API, export sans session, export sans fichier sur disque), `tsc` propre serveur et web, `dist` reconstruit
+- Chrome réel sur une session pi vivante : `/compact` renvoie bien le verdict de pi (« Nothing to compact (session too small) ») dans le bandeau d'avis
+- Sonde hors dépôt : `runCommand("/export …")` sur une vraie session pi 1.10 a produit un HTML de 449 012 octets
+
 ## 2026-12-14 — Arguments d'outil en entier
 
 ### Fait

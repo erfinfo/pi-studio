@@ -141,6 +141,7 @@ export interface StudioState {
   sessions: SessionInfo[];
   models: ModelInfo[];
   error: string | null;
+  notice: string | null;
   ask: PendingAsk | null;
 }
 
@@ -160,6 +161,7 @@ const initialState: StudioState = {
   sessions: [],
   models: [],
   error: null,
+  notice: null,
   ask: null,
 };
 
@@ -245,6 +247,14 @@ export class StudioStore {
     this.send({ type: "prompt", text, deliverAs: "followUp" });
   }
 
+  clearNotice(): void {
+    this.patch({ notice: null });
+  }
+
+  clearError(): void {
+    this.patch({ error: null });
+  }
+
   abort(): void {
     if (!this.state.isStreaming || this.state.isAborting) return;
     this.patch({ isAborting: true });
@@ -313,6 +323,12 @@ export class StudioStore {
         }
         break;
       }
+      case "notice":
+        this.patch({ notice: String(msg.text ?? "") });
+        break;
+      case "accepted":
+        if (msg.notice) this.patch({ notice: String(msg.notice) });
+        break;
       case "error":
         this.patch({ error: String(msg.error ?? "erreur inconnue"), isAborting: false });
         break;

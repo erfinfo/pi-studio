@@ -35,6 +35,7 @@ function state(items: StudioState["items"]): StudioState {
     sessions: [],
     models: [],
     error: null,
+    notice: null,
     ask: null,
   };
 }

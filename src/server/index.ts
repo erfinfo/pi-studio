@@ -152,7 +152,11 @@ async function routeMessage(msg: WsMessage): Promise<Record<string, unknown> | n
       if (result.kind === "builtin" && result.name === "new") {
         return { type: "session_replaced", reason: "new" };
       }
-      return { type: "accepted", what: result.kind === "plain" ? "prompt" : "command" };
+      return {
+        type: "accepted",
+        what: result.kind === "plain" ? "prompt" : "command",
+        ...(result.notice ? { notice: result.notice } : {}),
+      };
     }
     case "abort":
       actions.abort();
