@@ -2,6 +2,19 @@ import { useMemo, useRef, useState } from "react";
 import { t } from "../i18n";
 import { store, type CommandInfo, type StudioState } from "../ws";
 
+/**
+ * Décide ce que fait Entrée quand l'autocomplétion est ouverte :
+ * - "send" : la saisie est déjà exactement la commande surlignée, on envoie ;
+ * - "complete" : on complète la ligne avec la commande surlignée ;
+ * - "none" : le menu ne s'applique pas (texte avec espace ou hors slash).
+ */
+export function enterAction(text: string, matches: CommandInfo[], index: number): "send" | "complete" | "none" {
+  if (!text.startsWith("/") || text.includes(" ")) return "none";
+  const chosen = matches[index] ?? matches[0];
+  if (!chosen) return "none";
+  return text.trim() === `/${chosen.name}` ? "send" : "complete";
+}
+
 export default function Composer({ state }: { state: StudioState }) {
   const [text, setText] = useState("");
   const [slashIndex, setSlashIndex] = useState(0);
@@ -50,7 +63,18 @@ export default function Composer({ state }: { state: StudioState }) {
         setSlashIndex((i) => Math.max(i - 1, 0));
         return;
       }
-      if (e.key === "Tab" || (e.key === "Enter" && matches.length > 0)) {
+      if (e.key === "Enter" && !e.shiftKey) {
+        // Une commande déjà écrite en entier s'envoie du premier coup : sinon
+        // la première Entrée ne faisait que compléter « /nom », et l'utilisateur
+        // croyait que rien ne s'était passé.
+        if (enterAction(text, matches, slashIndex) !== "send") {
+          e.preventDefault();
+          const chosen = matches[slashIndex] ?? matches[0];
+          setText(`/${chosen.name} `);
+          setSlashIndex(0);
+          return;
+        }
+      } else if (e.key === "Tab") {
         e.preventDefault();
         const chosen = matches[slashIndex] ?? matches[0];
         setText(`/${chosen.name} `);

@@ -1,5 +1,17 @@
 # PROGRESS.md — pi-studio
 
+## 2026-12-14 — Entrée envoie une commande déjà complète
+
+### Fait
+- Dans le composeur web, quand l'autocomplétion slash est ouverte, Entrée complétait toujours la ligne : sur une commande sans argument il fallait appuyer deux fois, et la première semblait ne rien faire
+- La décision est isolée dans `enterAction(text, matches, index)` : `send` si la saisie est exactement la commande surlignée, `complete` si c'est un préfixe, `none` hors du menu
+- Tab complète toujours ; Entrée envoie quand la commande est déjà écrite en entier
+
+### Preuves
+- `web/src/components/Composer.test.tsx` : 6 cas (envoi, préfixe, surlignage différent, argument présent, hors slash)
+- 68 tests verts, `tsc --noEmit` propre côté web, `web/dist` reconstruit
+- Navigateur réel : `/ping-web` tapé puis **une seule** Entrée → le gestionnaire de l'extension a journalisé `ping-web args=`
+
 ## 2026-12-14 — Sorties d'outils dépliées dans le web
 
 ### Fait
