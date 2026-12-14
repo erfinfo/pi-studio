@@ -65,5 +65,6 @@
   "ask.cancel": "Ignorer",
   "status.connected": "Connecté",
   "status.disconnected": "Déconnecté — reconnexion…",
-  "chat.output": "sortie"
+  "chat.output": "sortie",
+  "chat.args": "arguments"
 }

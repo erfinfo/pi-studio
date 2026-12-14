@@ -4,8 +4,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 import Chat from "./Chat.js";
 import type { StudioState, ToolItem } from "../ws.js";
 
-// La sortie d'un outil doit être dépliée d'emblée et affichée en entier :
-// c'est ce qui distingue la version web du TUI pour lire un résultat.
+/** Le rendu statique échappe les guillemets du JSON. */
+function escaped(value: unknown): string {
+  return JSON.stringify(value).replace(/"/g, "&quot;");
+}
+
+// Sortie d'outil dépliée et complète, arguments entiers dans un bloc replié.
 
 beforeAll(() => {
   Object.defineProperty(globalThis, "localStorage", {
@@ -35,8 +39,8 @@ function state(items: StudioState["items"]): StudioState {
   };
 }
 
-function tool(output?: string): ToolItem {
-  return { kind: "tool", id: "t1", toolCallId: "call-1", name: "read", args: { path: "/etc/hostname" }, status: "done", output };
+function tool(output?: string, args: Record<string, unknown> = { path: "/etc/hostname" }): ToolItem {
+  return { kind: "tool", id: "t1", toolCallId: "call-1", name: "read", args, status: "done", output };
 }
 
 describe("Chat — sortie d'outil", () => {
@@ -56,5 +60,24 @@ describe("Chat — sortie d'outil", () => {
   it("n'affiche rien quand l'outil n'a pas de sortie", () => {
     const html = renderToStaticMarkup(<Chat state={state([tool(undefined)])} />);
     expect(html).not.toContain("tool-output");
+  });
+});
+
+describe("Chat — arguments d'outil", () => {
+  it("garde le JSON entier dans un bloc replié", () => {
+    const big = { contenu: "y".repeat(5000) };
+    const html = renderToStaticMarkup(<Chat state={state([tool("ok", big)])} />);
+    expect(html).toContain('<details class="tool-args">');
+    expect(html).not.toContain('<details class="tool-args" open');
+    expect(html).toContain(escaped(big));
+    expect(html).toContain(">arguments<");
+  });
+
+  it("garde un aperçu d'une ligne dans l'en-tête", () => {
+    const args = { chemin: "a".repeat(200) };
+    const html = renderToStaticMarkup(<Chat state={state([tool("ok", args)])} />);
+    expect(html).toContain('class="tool-args-preview"');
+    expect(html).toContain("…</span>");
+    expect(html).toContain(escaped(args));
   });
 });

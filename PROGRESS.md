@@ -1,5 +1,21 @@
 # PROGRESS.md — pi-studio
 
+## 2026-12-14 — Arguments d'outil en entier
+
+### Fait
+- La carte d'outil coupait le JSON des arguments à 300 caractères
+- L'en-tête garde un aperçu d'une ligne (80 caractères + …) pour lire vite un chemin ou une commande
+- Un bloc `details.tool-args` replié porte le JSON complet, borné en hauteur comme la sortie
+- Libellé « arguments » ajouté aux locales fr
+
+### Preuves
+- `web/src/components/Chat.test.tsx` : JSON de 5 000 caractères présent en entier dans le bloc replié, aperçu tronqué à l'en-tête (5 cas sur la carte)
+- 70 tests verts, `tsc --noEmit` propre côté web, `web/dist` reconstruit
+- Chrome réel sur une session pi vivante : carte `bash` avec `details.tool-args` replié, aperçu de 81 caractères finissant par « … », sortie dépliée
+
+### Limite rencontrée
+- Un second tour déclenché par WebSocket dans un processus `pi -p` est refusé par pi (« extension ctx is stale ») : en mode impression la session est close à la fin du tour, l'API capturée est périmée. Sans effet sur l'usage réel (TUI + serveur persistant), mais c'est un piège pour les essais automatisés.
+
 ## 2026-12-14 — Entrée envoie une commande déjà complète
 
 ### Fait

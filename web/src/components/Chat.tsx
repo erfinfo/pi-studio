@@ -31,7 +31,10 @@ function AssistantBubble({ item }: { item: AssistantItem }) {
 }
 
 function ToolCard({ item }: { item: ToolItem }) {
-  const argsText = item.args ? JSON.stringify(item.args).slice(0, 300) : "";
+  // Les arguments sont montrés en aperçu d'une ligne dans l'en-tête, et en
+  // entier dans un bloc replié : un `write` peut porter des kilo-octets.
+  const argsText = item.args ? JSON.stringify(item.args) : "";
+  const argsPreview = argsText.length > 80 ? `${argsText.slice(0, 80)}…` : argsText;
   return (
     <div className="msg">
       <div className="toolcard">
@@ -40,8 +43,14 @@ function ToolCard({ item }: { item: ToolItem }) {
           <span className={`tool-status ${item.status === "error" ? "error" : item.status === "done" ? "ok" : ""}`}>
             {item.status === "running" ? "…" : item.status === "done" ? "✓" : "✗"}
           </span>
+          {argsPreview && <span className="tool-args-preview">{argsPreview}</span>}
         </div>
-        {argsText && <pre>{argsText}</pre>}
+        {argsText && (
+          <details className="tool-args">
+            <summary>{t("chat.args")}</summary>
+            <pre>{argsText}</pre>
+          </details>
+        )}
         {item.output && (
           <details className="tool-output" open>
             <summary>{t("chat.output")}</summary>

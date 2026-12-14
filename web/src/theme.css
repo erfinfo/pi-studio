@@ -573,12 +573,26 @@ input[type="text"] {
 
 /* Sortie d'outil dépliée d'emblée, bornée en hauteur pour ne pas noyer
    la conversation : le contenu complet reste accessible par défilement. */
-.toolcard details.tool-output > pre {
+.toolcard details.tool-output > pre,
+.toolcard details.tool-args > pre {
   max-height: 24rem;
   overflow: auto;
   padding: 0.42rem 0.5rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+}
+
+/* Aperçu d'une ligne des arguments dans l'en-tête ; le bloc replié garde le
+   JSON entier. */
+.toolcard .tool-args-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: "SFMono-Regular", "Cascadia Code", monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cursor {
