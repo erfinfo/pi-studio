@@ -9,7 +9,7 @@ Une interface web pour [Pi](https://pi.dev) (le harness d'agent minimal), distri
 ## Fonctionnalités
 
 - **Chat complet** avec streaming (`text_delta`, blocs de réflexion repliables, cartes d'appels d'outils)
-- **Slash commands** — `/` ouvre l'autocomplete (`pi.getCommands()`) ; `/skill:*` et les templates de prompts sont expansés par le bridge ; les commandes d'extensions tierces doivent être lancées dans le TUI (limitation v1)
+- **Slash commands** — `/` ouvre l'autocomplete (commandes d'extension, skills, templates et commandes intégrées de pi) ; les commandes d'extension, `/skill:*` et les templates sont exécutés ou expansés par pi lui-même depuis le web ; les commandes intégrées qui ont un équivalent web (`/new`, `/thinking`, `/name`, `/reload`) fonctionnent, les autres répondent pourquoi elles restent dans le TUI
 - **Sélecteur de modèle** (tous les modèles authentifiés) et de **thinking level** (`off` → `max`)
 - **Sessions** : liste des sessions passées, reprise, nouvelle, fork depuis un message
 - **Outil ask dans le navigateur** — avec le fork pi-ask-tool web-aware, les questions structurées se répondent dans l'UI web

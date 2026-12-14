@@ -142,20 +142,17 @@ async function routeMessage(msg: WsMessage): Promise<Record<string, unknown> | n
     case "prompt": {
       const text = String(msg.text ?? "");
       if (!text.trim()) return { type: "error", error: "prompt vide" };
-      // Les commandes d'extensions tierces ne sont pas invoquables depuis le
-      // web (limitation v1) — on le signale plutôt que d'envoyer le texte brut.
-      const expanded = actions.expandCommand(text);
-      if (expanded.kind === "extension") {
-        return {
-          type: "error",
-          error: "commande d'extension — à lancer dans le TUI (limitation v1)",
-        };
+      const deliverAs = msg.deliverAs === "steer" || msg.deliverAs === "followUp" ? msg.deliverAs : undefined;
+      // Une commande slash appartient soit à pi (extension, skill, prompt
+      // template : il l'exécute lui-même), soit aux builtins, traitées par
+      // la table d'équivalents de actions.runCommand.
+      const result = await actions.runCommand(text, deliverAs);
+      if (!result.ok) return { type: "error", error: result.error ?? "commande refusée" };
+      // /new et /reload changent la session : le client doit repartir d'un snapshot.
+      if (result.kind === "builtin" && result.name === "new") {
+        return { type: "session_replaced", reason: "new" };
       }
-      actions.sendPrompt(
-        expanded.text,
-        msg.deliverAs === "steer" || msg.deliverAs === "followUp" ? msg.deliverAs : undefined,
-      );
-      return { type: "accepted", what: "prompt" };
+      return { type: "accepted", what: result.kind === "plain" ? "prompt" : "command" };
     }
     case "abort":
       actions.abort();

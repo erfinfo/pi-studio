@@ -3,9 +3,8 @@
  * contre l'API pi via le hub (pi + ctx de commande stashé).
  */
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { clearActivity as clearActivityRuntime, getActivityState, markActivityAbortRequested, switchActivityProject } from "../activity/runtime.js";
 import { hub } from "../bridge.js";
 
@@ -15,12 +14,19 @@ import { hub } from "../bridge.js";
 // ---------------------------------------------------------------------------
 
 interface PiApi {
-  sendUserMessage(text: string, options?: { deliverAs?: "steer" | "followUp" }): void;
+  /** `expandPromptTemplates: true` fait exécuter par pi les commandes d'extension
+   *  (dist/core/agent-session.js, `_tryExecuteExtensionCommand`) puis expanse les
+   *  skills et prompt templates — l'option n'est pas dans la signature publiée. */
+  sendUserMessage(
+    text: string,
+    options?: { deliverAs?: "steer" | "followUp"; expandPromptTemplates?: boolean },
+  ): void;
   setModel(model: unknown): Promise<boolean>;
   events?: { emit(channel: string, data: unknown): void };
   getThinkingLevel(): string;
   setThinkingLevel(level: string): void;
   getCommands(): Array<{ name: string; description?: string; source: string }>;
+  setSessionName(name: string): void;
 }
 
 interface ModelRegistry {
@@ -46,6 +52,7 @@ interface CommandCtx {
   newSession(options?: { withSession?: (ctx: unknown) => Promise<void> }): Promise<{ cancelled: boolean }>;
   switchSession(path: string, options?: { withSession?: (ctx: unknown) => Promise<void> }): Promise<unknown>;
   fork(entryId: string, options?: { withSession?: (ctx: unknown) => Promise<void> }): Promise<{ cancelled: boolean }>;
+  reload(): Promise<void>;
 }
 
 const SESSION_OP_TIMEOUT_MS = 60_000;
@@ -114,7 +121,7 @@ export function getSnapshot(): Record<string, unknown> {
     cwd: hub.cwd,
     sessionFile,
     sessionName,
-    commands: safe(() => pi().getCommands(), []),
+    commands: [...safe(() => pi().getCommands(), []), ...listBuiltinCommands()],
     thinkingLevel: safe(() => pi().getThinkingLevel(), "off"),
     model,
     isStreaming: hub.streaming.active,
@@ -158,10 +165,17 @@ function safe<T>(fn: () => T, fallback: T): T {
 // Prompts
 // ---------------------------------------------------------------------------
 
-export function sendPrompt(text: string, deliverAs?: "steer" | "followUp"): void {
+export function sendPrompt(
+  text: string,
+  deliverAs?: "steer" | "followUp",
+  expandPromptTemplates = false,
+): void {
   const streaming = hub.streaming.active || !((hub.liveCtx ?? hub.ctx) as CommandCtx | null)?.isIdle?.();
   const mode = deliverAs ?? (streaming ? "followUp" : undefined);
-  pi().sendUserMessage(text, mode ? { deliverAs: mode } : undefined);
+  const options: { deliverAs?: "steer" | "followUp"; expandPromptTemplates?: boolean } = {};
+  if (mode) options.deliverAs = mode;
+  if (expandPromptTemplates) options.expandPromptTemplates = true;
+  pi().sendUserMessage(text, options);
 }
 
 export function abort(): void {
@@ -278,147 +292,161 @@ export async function forkSession(entryId: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Expansion des slash commands (réplique du pipeline pi, confirmé dans le
-// source dist/core/agent-session.js : _expandSkillCommand + expandPromptTemplate)
+// Commandes slash
+//
+// Trois familles, trois traitements :
+//  - builtin (liste figée de pi, dist/core/slash-commands.js) : absentes de
+//    getCommands() et câblées en dur dans le TUI. Le web n'exécute que celles
+//    qui ont un équivalent réel (table ci-dessous), et répond honnêtement
+//    pour les autres ;
+//  - extension / skill / prompt template : pi sait les exécuter lui-même
+//    depuis sendUserMessage(texte, { expandPromptTemplates: true })
+//    (dist/core/agent-session.js : _tryExecuteExtensionCommand, puis
+//    _expandSkillCommand et expandPromptTemplate). On lui passe donc le texte
+//    brut, sans répliquer son pipeline ;
+//  - tout le reste : message normal.
 // ---------------------------------------------------------------------------
 
-function stripFrontmatter(content: string): string {
-  return content.replace(/^---\n[\s\S]*?\n---\n?/, "");
-}
+export type CommandKind = "builtin" | "extension" | "skill" | "prompt" | "plain";
 
-function findSkillDirs(): string[] {
-  const dirs: string[] = [];
-  const home = homedir();
-  dirs.push(join(home, ".pi", "agent", "skills"));
-  dirs.push(join(home, ".agents", "skills"));
-  // Projet : .pi/skills et .agents/skills de cwd vers la racine git
-  let dir = resolve(hub.cwd);
-  const seen = new Set<string>();
-  for (;;) {
-    for (const candidate of [join(dir, ".pi", "skills"), join(dir, ".agents", "skills")]) {
-      if (!seen.has(candidate)) {
-        seen.add(candidate);
-        dirs.push(candidate);
-      }
+/** Commandes intégrées de pi 1.10 — miroir de BUILTIN_SLASH_COMMANDS. */
+const BUILTIN_COMMANDS: ReadonlyArray<{ name: string; description: string }> = [
+  { name: "settings", description: "Ouvrir les réglages" },
+  { name: "model", description: "Choisir le modèle (sélecteur du TUI)" },
+  { name: "tree", description: "Naviguer dans l'arbre de session" },
+  { name: "thinking", description: "Régler le niveau de réflexion" },
+  { name: "scoped-models", description: "Activer/désactiver les modèles du cycle Ctrl+P" },
+  { name: "export", description: "Exporter la session (HTML ou JSONL)" },
+  { name: "import", description: "Importer une session JSONL" },
+  { name: "share", description: "Partager la session" },
+  { name: "bug", description: "Signaler un bogue aux développeurs de pi" },
+  { name: "copy", description: "Copier le dernier message dans le presse-papiers" },
+  { name: "name", description: "Nommer la session" },
+  { name: "session", description: "Infos et statistiques de session" },
+  { name: "changelog", description: "Afficher les nouveautés" },
+  { name: "hotkeys", description: "Afficher les raccourcis clavier" },
+  { name: "fork", description: "Créer un fork depuis un message" },
+  { name: "clone", description: "Dupliquer la session ici" },
+  { name: "trust", description: "Enregistrer la confiance du projet" },
+  { name: "login", description: "Configurer l'authentification d'un fournisseur" },
+  { name: "logout", description: "Retirer l'authentification d'un fournisseur" },
+  { name: "new", description: "Nouvelle session" },
+  { name: "compact", description: "Compacter le contexte" },
+  { name: "resume", description: "Reprendre une autre session" },
+  { name: "reload", description: "Recharger extensions, skills, prompt templates et thèmes" },
+  { name: "quit", description: `Quitter pi` },
+];
+
+const BUILTIN_NAMES = new Set(BUILTIN_COMMANDS.map((c) => c.name));
+
+/** Ce que le web sait faire d'une commande builtin. */
+const BUILTIN_RUNNERS: Record<string, (args: string) => Promise<{ ok: boolean; error?: string }>> = {
+  new: async () => {
+    await newSession();
+    return { ok: true };
+  },
+  thinking: async (args) => {
+    const level = args.trim();
+    const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+    if (!levels.includes(level)) {
+      return { ok: false, error: `/thinking <niveau> — niveaux : ${levels.join(", ")}` };
     }
-    if (existsSync(join(dir, ".git"))) break;
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return dirs;
+    setThinking(level);
+    return { ok: true };
+  },
+  name: async (args) => {
+    const name = args.trim();
+    if (!name) return { ok: false, error: "/name <nom> — nom manquant" };
+    pi().setSessionName(name);
+    return { ok: true };
+  },
+  reload: async () => {
+    await withTimeout(ctx().reload());
+    return { ok: true };
+  },
+};
+
+/** Équivalent web des builtins qui n'ont pas d'exécution directe. */
+const BUILTIN_HINTS: Record<string, string> = {
+  model: "utilise le sélecteur de modèle en haut de la page",
+  resume: "utilise la liste des sessions (bouton Sessions)",
+  fork: "utilise le bouton Fork sur un message de la conversation",
+  tree: "utilise le panneau des sessions pour changer de branche",
+  clone: "utilise la liste des sessions",
+  session: "les statistiques de session ne sont pas encore affichées côté web",
+  compact: "la compaction manuelle n'est pas exposée côté web",
+  export: "export non exposé côté web",
+  import: "import non exposé côté web",
+  share: "partage non exposé côté web",
+  copy: "sélectionne le texte dans la conversation",
+  settings: "réglages non exposés côté web",
+  "scoped-models": "cycle de modèles non exposé côté web",
+  trust: "gestion de la confiance non exposée côté web",
+  login: "authentification à faire dans le TUI",
+  logout: "authentification à faire dans le TUI",
+  changelog: "afficher le journal des versions dans le TUI",
+  hotkeys: "raccourcis clavier du TUI sans équivalent ici",
+  bug: "signaler un bogue depuis le TUI",
+  quit: "ferme l'onglet ou arrête le processus pi",
+};
+
+export function listBuiltinCommands(): Array<{ name: string; description: string; source: string }> {
+  return BUILTIN_COMMANDS.map((c) => ({ ...c, source: "builtin" }));
 }
 
-function findSkill(name: string): { filePath: string; baseDir: string } | null {
-  for (const root of findSkillDirs()) {
-    const filePath = join(root, name, "SKILL.md");
-    if (existsSync(filePath)) return { filePath, baseDir: join(root, name) };
-  }
-  return null;
-}
-
-function expandSkillCommand(text: string): string {
-  if (!text.startsWith("/skill:")) return text;
-  const spaceIndex = text.indexOf(" ");
-  const skillName = spaceIndex === -1 ? text.slice(7) : text.slice(7, spaceIndex);
-  const args = spaceIndex === -1 ? "" : text.slice(spaceIndex + 1).trim();
-  const skill = findSkill(skillName);
-  if (!skill) return text;
-  const content = readFileSync(skill.filePath, "utf-8");
-  const body = stripFrontmatter(content).trim();
-  const block = `<skill name="${skillName}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
-  return args ? `${block}\n\n${args}` : block;
-}
-
-function promptDirs(): string[] {
-  const home = homedir();
-  return [join(home, ".pi", "agent", "prompts"), join(hub.cwd, ".pi", "prompts")];
-}
-
-// Port fidèle de dist/core/prompt-templates.js (parseCommandArgs +
-// substituteArgs) — non exportés publiquement par pi, d'où la réplication.
-export function parseCommandArgs(argsString: string): string[] {
-  const args: string[] = [];
-  let current = "";
-  let inQuote: string | null = null;
-  for (let i = 0; i < argsString.length; i++) {
-    const char = argsString[i];
-    if (inQuote) {
-      if (char === inQuote) inQuote = null;
-      else current += char;
-    } else if (char === '"' || char === "'") {
-      inQuote = char;
-    } else if (/\s/.test(char)) {
-      if (current) {
-        args.push(current);
-        current = "";
-      }
-    } else {
-      current += char;
-    }
-  }
-  if (current) args.push(current);
-  return args;
-}
-
-export function substituteArgs(content: string, args: string[]): string {
-  const allArgs = args.join(" ");
-  return content.replace(
-    /\$\{(\d+|ARGUMENTS|@):-([^}]*)\}|\$\{@:(\d+)(?::(\d+))?\}|\$(ARGUMENTS|@|\d+)/g,
-    (_match, defaultTarget, defaultValue, sliceStart, sliceLength, simple) => {
-      if (defaultTarget) {
-        const value =
-          defaultTarget === "@" || defaultTarget === "ARGUMENTS" ? allArgs : args[Number.parseInt(defaultTarget, 10) - 1];
-        return value ? value : defaultValue;
-      }
-      if (sliceStart) {
-        let start = Number.parseInt(sliceStart, 10) - 1;
-        if (start < 0) start = 0;
-        if (sliceLength) {
-          const length = Number.parseInt(sliceLength, 10);
-          return args.slice(start, start + length).join(" ");
-        }
-        return args.slice(start).join(" ");
-      }
-      if (simple === "ARGUMENTS" || simple === "@") return allArgs;
-      const index = Number.parseInt(simple, 10) - 1;
-      return args[index] ?? "";
-    },
-  );
-}
-
-function expandPromptTemplate(text: string): string {
-  if (!text.startsWith("/")) return text;
-  const match = text.match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
-  if (!match) return text;
-  const name = match[1];
-  const argsString = match[2] ?? "";
-  for (const dir of promptDirs()) {
-    const file = join(dir, `${name}.md`);
-    if (!existsSync(file)) continue;
-    const body = readFileSync(file, "utf-8");
-    return substituteArgs(body, parseCommandArgs(argsString));
-  }
-  return text;
+export function classifyCommand(text: string): { kind: CommandKind; name: string; args: string } {
+  if (!text.startsWith("/")) return { kind: "plain", name: "", args: text };
+  const space = text.search(/\s/);
+  const name = (space === -1 ? text.slice(1) : text.slice(1, space)).trim();
+  const args = space === -1 ? "" : text.slice(space + 1);
+  if (BUILTIN_NAMES.has(name)) return { kind: "builtin", name, args };
+  const found = safe(() => pi().getCommands(), []).find((c) => c.name === name);
+  if (!found) return { kind: "plain", name, args };
+  if (found.source === "extension") return { kind: "extension", name, args };
+  if (found.source === "skill") return { kind: "skill", name, args };
+  if (found.source === "prompt") return { kind: "prompt", name, args };
+  return { kind: "plain", name, args };
 }
 
 /**
- * Retourne le texte expansé si c'est une commande skill/template connue,
- * sinon le texte original. Les commandes d'extensions tierces ne sont pas
- * expansables ici (limitation v1 documentée).
+ * Exécute une entrée du composeur. Un texte sans « / » part comme message.
+ * Une commande connue est laissée à pi (exécution de l'extension, expansion
+ * du skill ou du template), une builtin est câblée ou refusée avec sa raison.
  */
-export function expandCommand(text: string): { text: string; kind: "skill" | "template" | "extension" | "plain" } {
-  if (!text.startsWith("/")) return { text, kind: "plain" };
-  const name = (text.split(/\s/)[0] ?? "").slice(1);
-  const commands = safe(() => pi().getCommands(), []);
-  const found = commands.find((c) => c.name === name);
-  if (found?.source === "extension") return { text, kind: "extension" };
-  if (name.startsWith("skill:")) {
-    const expanded = expandSkillCommand(text);
-    return expanded !== text ? { text: expanded, kind: "skill" } : { text, kind: "plain" };
+export async function runCommand(
+  text: string,
+  deliverAs?: "steer" | "followUp",
+): Promise<{ ok: boolean; kind: CommandKind; name?: string; error?: string }> {
+  const command = classifyCommand(text);
+  if (command.kind === "plain") {
+    sendPrompt(text, deliverAs);
+    return { ok: true, kind: "plain" };
   }
-  const expanded = expandPromptTemplate(text);
-  return expanded !== text ? { text: expanded, kind: "template" } : { text, kind: "plain" };
+  if (command.kind === "builtin") {
+    const runner = BUILTIN_RUNNERS[command.name];
+    if (!runner) {
+      const hint = BUILTIN_HINTS[command.name] ?? "sans équivalent web pour l'instant";
+      return { ok: false, kind: "builtin", name: command.name, error: `/${command.name} : ${hint}` };
+    }
+    try {
+      const result = await runner(command.args);
+      return {
+        ok: result.ok,
+        kind: "builtin",
+        name: command.name,
+        ...(result.error ? { error: result.error } : {}),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        kind: "builtin",
+        name: command.name,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+  sendPrompt(text, deliverAs, true);
+  return { ok: true, kind: command.kind, name: command.name };
 }
 
 // ---------------------------------------------------------------------------

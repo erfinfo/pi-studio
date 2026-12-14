@@ -1,5 +1,24 @@
 # PROGRESS.md — pi-studio
 
+## 2026-12-14 — Commandes slash exécutables depuis le web
+
+### Fait
+- Le refus « commande d'extension — à lancer dans le TUI (limitation v1) » est retiré
+- Une commande d'extension, un `/skill:*` et un prompt template sont transmis tels quels à pi avec `expandPromptTemplates: true` : pi exécute la commande (`_tryExecuteExtensionCommand`) puis expanse skills et templates
+- La réplication locale du pipeline d'expansion (skill, template, `parseCommandArgs`, `substituteArgs`) est supprimée : une seule source de vérité, celle de pi
+- Les commandes intégrées de pi 1.10 (absentes de `getCommands()`, câblées dans le TUI) apparaissent dans l'autocomplete avec la source `builtin`
+- Équivalents web câblés : `/new` (nouvelle session, le client repart d'un snapshot), `/thinking <niveau>`, `/name <nom>`, `/reload`
+- Les autres builtins répondent avec leur raison ou l'équivalent web (`/model`, `/resume`, `/fork`, `/compact`…)
+- Tests : `tests/commands.test.ts` (14 cas) ; `tests/templates.test.ts` retiré avec le code qu'il couvrait
+
+### Preuves
+- 59 tests verts, `tsc --noEmit` propre
+- Bout en bout, serveur WebSocket réel dans un runtime pi réel : `/smoke bonjour-web` → `{"type":"accepted","what":"command"}` et le gestionnaire de l'extension a reçu l'argument
+- Bout en bout du refus : `/compact` → `{"type":"error","error":"/compact : la compaction manuelle n'est pas exposée côté web"}`
+
+### Limite assumée
+- Les builtins sans API (compact, export, import, share, settings, tree, clone, login, logout, trust, copy, bug, quit, hotkeys, changelog, session, scoped-models, resume, fork, model) ne sont pas exécutées depuis le web : pi ne les expose à aucune API, seulement au TUI
+
 ## 2026-07-23 — Cockpit IA v2 / Activité persistante
 
 ### Fait
